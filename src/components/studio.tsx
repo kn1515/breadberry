@@ -70,6 +70,7 @@ const PartsCatalog = dynamic(() => import("./parts-catalog"), { ssr: false });
 import {
   appendAnswer,
   MAX_MESSAGES,
+  type ChatMessage,
   type ChatMode,
 } from "@/lib/conversation";
 import type { AgentEvent } from "@/lib/agent";
@@ -427,6 +428,7 @@ export default function Studio() {
     setBusy(true);
     setError("");
     setNotice("");
+    const cloudSaved = project.storage === "firestore";
     try {
       await prepareSession();
       const res = await fetch("/api/ask", {
@@ -439,14 +441,35 @@ export default function Studio() {
             circuit: project.circuit,
             messages: project.messages ?? [],
           },
+          // Saved projects also store the question and answer in Firestore.
+          ...(cloudSaved ? { projectId: project.id } : {}),
         }),
       });
       if (!res.ok) throw await responseError(res, "回答を取得できませんでした。");
-      const { answer } = (await res.json()) as { answer: string };
-      setProject((previous) => ({
-        ...previous,
-        messages: appendAnswer(previous.messages ?? [], question, answer),
-      }));
+      const { answer, saved, messages } = (await res.json()) as {
+        answer: string;
+        saved?: boolean;
+        messages?: ChatMessage[];
+      };
+      const lost = cloudSaved && !saved;
+      const next: Project = {
+        ...project,
+        messages: messages ?? appendAnswer(project.messages ?? [], question, answer),
+        // An unsaved answer makes the save button usable again.
+        ...(lost ? { storage: "browser" as const } : {}),
+      };
+      setProject((previous) =>
+        previous.id === next.id
+          ? { ...previous, messages: next.messages, storage: next.storage }
+          : previous,
+      );
+      if (lost)
+        setNotice("回答をクラウドに保存できませんでした。保存ボタンからこのブラウザに保存できます。");
+      // Keep browser-saved projects' history in step as well.
+      if (next.storage === "browser" && readLocal().some((p) => p.id === next.id))
+        try {
+          saveLocal(next);
+        } catch {}
       setPrompt("");
     } catch (e) {
       setError(e instanceof Error ? e.message : "回答を取得できませんでした。");

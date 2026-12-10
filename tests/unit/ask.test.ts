@@ -10,7 +10,7 @@ import {
 } from "../../src/lib/conversation";
 import { demoCircuit } from "../../src/lib/demo";
 import { POST } from "../../src/app/api/ask/route";
-import { newSession } from "../../src/lib/server";
+import { database, newSession } from "../../src/lib/server";
 
 test("ask requests require the current circuit and bounded history", () => {
   const context = { circuit: demoCircuit("pico", "led"), messages: [] };
@@ -125,4 +125,88 @@ test("ask endpoint enforces origin, signed session and payload validation before
     (await POST(req({ cookie: `bb_session=${newSession()}` }))).status,
     400,
   );
+});
+
+test("answers to a saved project are appended to its Firestore history", async (t) => {
+  const env: Record<string, string> = {
+    GOOGLE_CLOUD_PROJECT: "test-ask-save",
+    SESSION_SECRET: "ask-save-session-secret-over-32-characters",
+    GEMINI_API_KEY: "test",
+  };
+  for (const [key, value] of Object.entries(env)) {
+    const previous = process.env[key];
+    process.env[key] = value;
+    t.after(() => {
+      if (previous === undefined) delete process.env[key];
+      else process.env[key] = previous;
+    });
+  }
+  const projectId = "11111111-2222-4333-8444-555555555555";
+  const stored = new Map<string, { messages: unknown[] }>([
+    [projectId, { messages: [{ role: "user", content: "LEDを点滅させたい" }] }],
+  ]);
+  const updates: [string, unknown][] = [];
+  t.mock.method(
+    database(),
+    "runTransaction",
+    async (work: (tx: unknown) => Promise<unknown>) =>
+      work({
+        // takeQuota shares the transaction API.
+        getAll: async (...refs: unknown[]) =>
+          refs.map(() => ({ data: () => undefined })),
+        set: () => {},
+        get: async (ref: { id: string }) => ({
+          exists: stored.has(ref.id),
+          data: () => stored.get(ref.id),
+        }),
+        update: (ref: { id: string; path: string }, data: unknown) =>
+          updates.push([ref.path, data]),
+      }),
+  );
+  t.mock.method(globalThis, "fetch", async () =>
+    Response.json({
+      candidates: [
+        {
+          finishReason: "STOP",
+          content: { parts: [{ text: "電流制限です。" }] },
+        },
+      ],
+    }),
+  );
+  const cookie = `bb_session=${newSession()}`;
+  const call = (id?: string) =>
+    POST(
+      new NextRequest("http://localhost/api/ask", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", cookie },
+        body: JSON.stringify({
+          prompt: "抵抗は何のため？",
+          context: { circuit: demoCircuit("pico", "led"), messages: [] },
+          ...(id ? { projectId: id } : {}),
+        }),
+      }),
+    );
+
+  const saved = await (await call(projectId)).json();
+  assert.equal(saved.saved, true);
+  const expected = [
+    { role: "user", content: "LEDを点滅させたい" },
+    { role: "user", content: "抵抗は何のため？" },
+    { role: "assistant", content: "電流制限です。" },
+  ];
+  assert.deepEqual(saved.messages, expected);
+  assert.equal(updates.length, 1);
+  assert.match(updates[0][0], new RegExp(`^users/.+/projects/${projectId}$`));
+  assert.deepEqual((updates[0][1] as { messages: unknown }).messages, expected);
+
+  // Unsaved projects and demos still get an answer but nothing is written.
+  const missing = await (
+    await call("99999999-2222-4333-8444-555555555555")
+  ).json();
+  assert.equal(missing.saved, false);
+  assert.equal(missing.messages, undefined);
+  const local = await (await call()).json();
+  assert.equal(local.answer, "電流制限です。");
+  assert.equal(local.saved, false);
+  assert.equal(updates.length, 1);
 });

@@ -26,6 +26,8 @@ export const askRequestSchema = z.object({
   prompt: generateRequestSchema.shape.prompt,
   locale: generateRequestSchema.shape.locale,
   context: generateRequestSchema.shape.context.unwrap(),
+  /** Set when the open project is saved in Firestore, so the answer is saved too. */
+  projectId: z.string().uuid().optional(),
 });
 export type AskRequest = z.infer<typeof askRequestSchema>;
 export type ChatMode = "revise" | "new" | "ask";

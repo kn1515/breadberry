@@ -135,8 +135,22 @@ function projectRef(user: string, projectId: string) {
     .collection("projects")
     .doc(projectId);
 }
+/**
+ * Save a project and give its owner a real users/{id} document. Without it,
+ * users/{id} exists only as a path: the Firestore console shows it greyed out,
+ * and collection queries over users never return it.
+ */
 export async function saveProject(id: string, project: Project) {
-  await projectRef(id, project.id).set(project);
+  const db = database();
+  const now = new Date().toISOString();
+  const batch = db.batch();
+  batch.set(
+    db.collection("users").doc(id),
+    { updatedAt: now, lastProjectId: project.id },
+    { merge: true },
+  );
+  batch.set(projectRef(id, project.id), { ...project, updatedAt: now });
+  await batch.commit();
 }
 /** Log a failed project write without leaking user content. */
 export function logSaveError(operation: string, error: unknown) {
@@ -171,7 +185,7 @@ export async function appendProjectAnswer(
     const messages = appendAnswer(stored, question, answer).slice(
       -MAX_MESSAGES,
     );
-    tx.update(ref, { messages });
+    tx.update(ref, { messages, updatedAt: new Date().toISOString() });
     return messages;
   });
 }

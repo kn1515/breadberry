@@ -197,7 +197,7 @@ test("answers to a saved project are appended to its Firestore history", async (
   assert.deepEqual(saved.messages, expected);
   assert.equal(updates.length, 1);
   assert.match(updates[0][0], new RegExp(`^users/.+/projects/${projectId}$`));
-  assert.deepEqual(updates[0][1], { messages: expected });
+  assert.deepEqual((updates[0][1] as { messages: unknown }).messages, expected);
 
   // Unsaved projects and demos still get an answer but nothing is written.
   const missing = await (

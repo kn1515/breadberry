@@ -3,6 +3,7 @@ import { Firestore } from "@google-cloud/firestore";
 import { NextRequest, NextResponse } from "next/server";
 import { ServiceError } from "./ai";
 import type { Project } from "./circuit";
+import { appendAnswer, MAX_MESSAGES, type ChatMessage } from "./conversation";
 let firestore: Firestore | undefined;
 export function database() {
   if (!process.env.GOOGLE_CLOUD_PROJECT)
@@ -127,13 +128,52 @@ export async function takeQuota(id: string) {
     });
   });
 }
-export async function saveProject(id: string, project: Project) {
-  await database()
+function projectRef(user: string, projectId: string) {
+  return database()
     .collection("users")
-    .doc(id)
+    .doc(user)
     .collection("projects")
-    .doc(project.id)
-    .set(project);
+    .doc(projectId);
+}
+export async function saveProject(id: string, project: Project) {
+  await projectRef(id, project.id).set(project);
+}
+/** Log a failed project write without leaking user content. */
+export function logSaveError(operation: string, error: unknown) {
+  const e = error as { name?: string; code?: unknown; message?: string };
+  console.error(
+    JSON.stringify({
+      severity: "ERROR",
+      message: "breadberry.firestore",
+      operation,
+      name: e?.name,
+      code: e?.code,
+      detail: e?.message?.slice(0, 300),
+    }),
+  );
+}
+/**
+ * Append an ask-mode exchange to a project the user already saved in Firestore.
+ * The stored history is the source of truth. Returns null when no such
+ * project exists, for example demos and browser-only drafts.
+ */
+export async function appendProjectAnswer(
+  user: string,
+  projectId: string,
+  question: string,
+  answer: string,
+): Promise<ChatMessage[] | null> {
+  const ref = projectRef(user, projectId);
+  return database().runTransaction(async (tx) => {
+    const doc = await tx.get(ref);
+    if (!doc.exists) return null;
+    const stored = (doc.data()?.messages ?? []) as ChatMessage[];
+    const messages = appendAnswer(stored, question, answer).slice(
+      -MAX_MESSAGES,
+    );
+    tx.update(ref, { messages });
+    return messages;
+  });
 }
 
 /** Provider-specific counters, shared across Cloud Run instances. */

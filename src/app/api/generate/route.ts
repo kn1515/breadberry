@@ -12,6 +12,7 @@ import {
   bodyJson,
   checkOrigin,
   owner,
+  logSaveError,
   saveProject,
   takeQuota,
 } from "@/lib/server";
@@ -94,7 +95,8 @@ export async function POST(req: NextRequest) {
                 review, agentEvents, traceId, storage: "firestore",
               };
               try { await saveProject(user, project); send("result", project); }
-              catch {
+              catch (error) {
+                logSaveError("generate.save", error);
                 send("result", { ...project, storage: "browser", warning: "保存に失敗しました。回路をJSONでダウンロードして保管してください。" });
               }
             } catch (error) {
@@ -129,7 +131,8 @@ export async function POST(req: NextRequest) {
     try {
       await saveProject(user, project);
       return NextResponse.json(project);
-    } catch {
+    } catch (error) {
+      logSaveError("generate.save", error);
       return NextResponse.json({
         ...project,
         storage: "browser",

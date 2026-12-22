@@ -156,6 +156,8 @@ test("ask-only mode answers questions without editing the circuit", async ({
   await expect(log.locator("article")).toHaveCount(4);
   expect(asks[0].context.circuit.title).toBe("お部屋の小さな気象台");
   expect(asks[0].board).toBeUndefined();
+  // Demo projects are not in Firestore, so no save is requested.
+  expect(asks[0].projectId).toBeUndefined();
   expect(asks[1].context.messages).toEqual([
     { role: "user", content: "抵抗は何のため？" },
     { role: "assistant", content: "LEDの電流を制限します。1" },

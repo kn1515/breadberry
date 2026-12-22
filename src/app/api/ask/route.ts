@@ -6,7 +6,9 @@ import { askRequestSchema } from "@/lib/conversation";
 import { screenPrompt, screenResponse } from "@/lib/model-armor";
 import {
   apiError,
+  appendProjectAnswer,
   bodyJson,
+  logSaveError,
   checkOrigin,
   owner,
   takeQuota,
@@ -15,7 +17,7 @@ import { flushTraces, traced } from "@/lib/tracing";
 
 export const runtime = "nodejs";
 export const maxDuration = 90;
-/** Ask mode only answers; it never generates, validates or saves a circuit. */
+/** Ask mode only answers; it never generates or changes a circuit. */
 const ask = traced(
   "Circuit question",
   "chain",
@@ -50,8 +52,24 @@ export async function POST(req: NextRequest) {
       throw new ServiceError("AIへの質問は現在利用できません。");
     await takeQuota(user);
     const answer = await ask(input);
+    // Keep the saved project's conversation in step with what the user sees.
+    let messages: Awaited<ReturnType<typeof appendProjectAnswer>> = null;
+    let saved = false;
+    if (input.projectId) {
+      try {
+        messages = await appendProjectAnswer(
+          user,
+          input.projectId,
+          input.prompt,
+          answer,
+        );
+        saved = messages !== null;
+      } catch (error) {
+        logSaveError("ask.append", error);
+      }
+    }
     return NextResponse.json(
-      { answer },
+      { answer, saved, ...(messages ? { messages } : {}) },
       { headers: { "Cache-Control": "no-store" } },
     );
   } catch (error) {

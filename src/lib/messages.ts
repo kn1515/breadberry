@@ -472,6 +472,8 @@ export const messages: Record<string, string> = {
     "Saved in this browser. Open it from Projects.",
   "クラウドに保存できなかったため、このブラウザに保存しました。":
     "Cloud storage failed. Saved in this browser instead.",
+  "回答をクラウドに保存できませんでした。保存ボタンからこのブラウザに保存できます。":
+    "Could not save the answer to the cloud. Use Save to keep it in this browser.",
   "保存できません。JSONをダウンロードしてください。":
     "Could not save. Download the JSON file.",
   "一覧を取得できません。": "Could not load the list.",
